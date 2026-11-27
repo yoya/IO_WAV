@@ -77,5 +77,21 @@ check('data length: data', array('data', 10, 'abcdefghij'), $chunks[2]);
 list($chunks, $stderr) = parseWAV(wav(array($fmt, chunk('data', ''))));
 check('data length: empty data', array('data', 0, ''), $chunks[1]);
 
+/*
+ * a chunk of odd size is followed by a pad byte
+ */
+list($chunks, $stderr) = parseWAV(wav(array($fmt, chunk('LIST', 'INFOabc'), chunk('data', 'abcd'))));
+check('odd size: no warnings', '', $stderr);
+check('odd size: count', 3, count($chunks));
+check('odd size: chunk', array('LIST', 7, 'INFOabc'), $chunks[1]);
+check('odd size: next chunk', array('data', 4, 'abcd'), $chunks[2]);
+list($chunks, $stderr) = parseWAV(wav(array($fmt, chunk('data', 'abc'))));
+check('odd size: last chunk', array('data', 3, 'abc'), $chunks[1]);
+check('odd size: last chunk count', 2, count($chunks));
+// the pad byte of the last chunk may be missing
+list($chunks, $stderr) = parseWAV(substr(wav(array($fmt, chunk('data', 'abc'))), 0, -1));
+check('odd size: no pad at end', array('data', 3, 'abc'), $chunks[1]);
+check('odd size: no pad at end count', 2, count($chunks));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

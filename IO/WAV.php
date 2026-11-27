@@ -69,7 +69,8 @@ class IO_WAV {
             if (isset($chunk["ChunkSize"])) {
                 $chunkSize = $chunk["ChunkSize"];
                 $chunk["_chunkSize"] = $chunkSize;
-                $bit->setOffset($startOffset + $chunkSize  + 8, 0);
+                // a chunk of odd size is followed by a pad byte
+                $bit->setOffset($startOffset + 8 + $chunkSize + ($chunkSize % 2), 0);
             }
             $this->_wavChunks []= $chunk;
             if (! isset($chunk["ChunkSize"])) {
