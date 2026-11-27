@@ -114,6 +114,14 @@ check('wavdump: fmt', true, strpos($stdout, "FormatTag:1(PCM) Channels:1 Samples
 check('wavdump: data', true, strpos($stdout, "Chunk[1] ID:data Size:4\n    Data(size:4)\n") !== false);
 
 /*
+ * dump of a truncated data chunk (parse warns and keeps the chunk without Data)
+ */
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/WAV.php"; $w = new IO_WAV(); $w->parse(stream_get_contents(STDIN)); $w->dump();'), substr(wav(array($fmt, chunk('data', 'abcdefgh'))), 0, -4));
+check('truncated: exit status', 0, $status);
+check('truncated: warning only from parse', "WARNING: getData: 48 < 44 + 8\n", $stderr);
+check('truncated: dump', "Chunk[1] ID:data Size:8\n", substr($stdout, strpos($stdout, 'Chunk[1]')));
+
+/*
  * Composer install: IO_Bit from vendor/autoload.php, repo not on include_path
  */
 $proj = sys_get_temp_dir().'/iowav_'.getmypid();

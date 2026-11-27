@@ -197,10 +197,14 @@ class IO_WAV {
             }
             break;
         case "data":
-            echo "    Data(size:".strlen($chunk["Data"]).")\n";
+            if (isset($chunk["Data"])) { // not set when truncated
+                echo "    Data(size:".strlen($chunk["Data"]).")\n";
+            }
             break;
         default:
-            echo "    Data(size:".strlen($chunk["Data"]).")\n";
+            if (isset($chunk["Data"])) { // not set when truncated
+                echo "    Data(size:".strlen($chunk["Data"]).")\n";
+            }
             break;
         }
     }
