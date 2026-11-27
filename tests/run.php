@@ -1,0 +1,81 @@
+<?php
+/*
+ * regression tests (no dependency)
+ * usage: php tests/run.php
+ *   IO_Bit is loaded from vendor/ (composer install) or include_path.
+ */
+
+$root = dirname(dirname(__FILE__));
+if (is_readable($root.'/vendor/autoload.php')) {
+    require_once $root.'/vendor/autoload.php';
+}
+set_include_path($root.PATH_SEPARATOR.get_include_path());
+
+$failed = 0;
+$passed = 0;
+
+function check($name, $expect, $actual) {
+    global $failed, $passed;
+    if ($expect === $actual) {
+        $passed++;
+        return;
+    }
+    $failed++;
+    echo "FAIL: $name".PHP_EOL;
+    echo "  expect: ".var_export($expect, true).PHP_EOL;
+    echo "  actual: ".var_export($actual, true).PHP_EOL;
+}
+
+// synthetic WAV (a chunk of odd size is followed by a pad byte)
+function chunk($id, $data) {
+    $c = $id.pack('V', strlen($data)).$data;
+    if (strlen($data) % 2) {
+        $c .= "\0";
+    }
+    return $c;
+}
+
+function wav($chunks) {
+    $body = 'WAVE'.implode('', $chunks);
+    return 'RIFF'.pack('V', strlen($body)).$body;
+}
+
+// PCM, 1 channel, 8000Hz, 16bit
+$fmt = chunk('fmt ', pack('vvVVvv', 1, 1, 8000, 16000, 2, 16));
+
+// run php in a child process (for warnings, exit status and STDOUT/STDERR)
+function runPHP($args, $stdin, $include_path = null, $cwd = null) {
+    global $root;
+    $cmd = array(PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0', '-d', 'error_reporting='.E_ALL,
+                 '-d', 'include_path='.(is_null($include_path) ? get_include_path() : $include_path));
+    $cmd = implode(' ', array_map('escapeshellarg', array_merge($cmd, $args)));
+    $proc = proc_open($cmd, array(array('pipe', 'r'), array('pipe', 'w'), array('pipe', 'w')), $pipes, is_null($cwd) ? $root : $cwd);
+    fwrite($pipes[0], $stdin);
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($proc);
+    return array($status, $stdout, $stderr);
+}
+
+// parse in a child process, return the chunks (ChunkID, ChunkSize, Data)
+function parseWAV($data) {
+    list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/WAV.php"; $w = new IO_WAV(); $w->parse(stream_get_contents(STDIN)); $r = array(); foreach ($w->_wavChunks as $c) { $r []= array($c["ChunkID"], $c["ChunkSize"], isset($c["Data"]) ? $c["Data"] : null); } echo serialize($r);'), $data);
+    return array(unserialize($stdout), $stderr);
+}
+
+/*
+ * chunk data is ChunkSize bytes (ChunkSize does not include the 8 byte header)
+ */
+list($chunks, $stderr) = parseWAV(wav(array($fmt, chunk('fact', pack('V', 1234)), chunk('data', 'abcdefghij'))));
+check('data length: no warnings', '', $stderr);
+check('data length: count', 3, count($chunks));
+check('data length: fact', array('fact', 4, pack('V', 1234)), $chunks[1]);
+check('data length: data', array('data', 10, 'abcdefghij'), $chunks[2]);
+list($chunks, $stderr) = parseWAV(wav(array($fmt, chunk('data', ''))));
+check('data length: empty data', array('data', 0, ''), $chunks[1]);
+
+echo "passed: $passed, failed: $failed".PHP_EOL;
+exit($failed ? 1 : 0);

@@ -126,10 +126,10 @@ class IO_WAV {
             }
             break;
         case "data":
-            $chunk["Data"] = $bit->getData($chunkSize - 8);
+            $chunk["Data"] = $bit->getData($chunkSize);
             break;
         default:
-            $chunk["Data"] = $bit->getData($chunkSize - 8);
+            $chunk["Data"] = $bit->getData($chunkSize);
         }
         return $chunk;
     }
