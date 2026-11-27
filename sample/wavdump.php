@@ -1,10 +1,6 @@
 <?php
 
-if (is_readable('vendor/autoload.php')) {
-    require 'vendor/autoload.php';
-} else {
-    require_once 'IO/WAV.php';
-}
+require_once dirname(__FILE__).'/../IO/WAV.php';
 
 $options = getopt("f:h");
 

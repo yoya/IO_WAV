@@ -113,5 +113,37 @@ check('wavdump: no warnings', '', $stderr);
 check('wavdump: fmt', true, strpos($stdout, "FormatTag:1(PCM) Channels:1 SamplesPerSec:8000") !== false);
 check('wavdump: data', true, strpos($stdout, "Chunk[1] ID:data Size:4\n    Data(size:4)\n") !== false);
 
+/*
+ * Composer install: IO_Bit from vendor/autoload.php, repo not on include_path
+ */
+$proj = sys_get_temp_dir().'/iowav_'.getmypid();
+@mkdir($proj.'/vendor', 0777, true);
+$bitdir = dirname(dirname(stream_resolve_include_path('IO/Bit.php')));
+file_put_contents($proj.'/vendor/autoload.php', '<?php
+spl_autoload_register(function ($class) {
+    foreach ('.var_export(array($bitdir, $root), true).' as $dir) {
+        $file = $dir."/".str_replace("_", "/", $class).".php";
+        if (is_readable($file)) { require_once $file; return; }
+    }
+});
+');
+file_put_contents($proj.'/test.wav', wav(array($fmt, chunk('data', 'abcd'))));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/wavdump.php', '-f', 'test.wav'), '', '.', $proj);
+check('composer: sample exit status', 0, $status);
+check('composer: sample output', true, strpos($stdout, "Chunk[1] ID:data Size:4") !== false);
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $w = new IO_WAV(); $w->parse(file_get_contents("test.wav")); echo count($w->_wavChunks);'), '', '.', $proj);
+check('composer: autoload', '2', $stdout);
+unlink($proj.'/vendor/autoload.php');
+rmdir($proj.'/vendor');
+
+/*
+ * sample run outside the repository top, IO_Bit on include_path
+ */
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/wavdump.php', '-f', 'test.wav'), '', $bitdir, $proj);
+check('outside: sample exit status', 0, $status);
+check('outside: sample output', true, strpos($stdout, "Chunk[1] ID:data Size:4") !== false);
+unlink($proj.'/test.wav');
+rmdir($proj);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
