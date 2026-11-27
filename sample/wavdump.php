@@ -29,7 +29,8 @@ $wav = new IO_WAV();
 try {
     $wav->parse($wavdata);
 } catch (Exception $e) {
-    echo "Exception".$e->getMessage().PHP_EOL;
+    fprintf(STDERR, "%s".PHP_EOL, $e->getMessage());
+    exit(1);
 }
 
 $wav->dump($opts);

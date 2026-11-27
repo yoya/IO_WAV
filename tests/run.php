@@ -93,5 +93,25 @@ list($chunks, $stderr) = parseWAV(substr(wav(array($fmt, chunk('data', 'abc'))),
 check('odd size: no pad at end', array('data', 3, 'abc'), $chunks[1]);
 check('odd size: no pad at end count', 2, count($chunks));
 
+/*
+ * wavdump.php: usage and parse errors
+ */
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php'), '');
+check('wavdump no argument: exit status', 1, $status);
+check('wavdump no argument: usage', 0, strpos($stdout, "Usage: php wavdump.php"));
+$tmpfile = tempnam(sys_get_temp_dir(), 'iowav');
+file_put_contents($tmpfile, 'RIFF'.pack('V', 4).'XXXX');
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', $tmpfile), '');
+check('wavdump not WAVE: exit status', 1, $status);
+check('wavdump not WAVE: no dump', '', $stdout);
+check('wavdump not WAVE: message', "must be start with WAVE\n", $stderr);
+file_put_contents($tmpfile, wav(array($fmt, chunk('data', 'abcd'))));
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', $tmpfile), '');
+unlink($tmpfile);
+check('wavdump: exit status', 0, $status);
+check('wavdump: no warnings', '', $stderr);
+check('wavdump: fmt', true, strpos($stdout, "FormatTag:1(PCM) Channels:1 SamplesPerSec:8000") !== false);
+check('wavdump: data', true, strpos($stdout, "Chunk[1] ID:data Size:4\n    Data(size:4)\n") !== false);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
