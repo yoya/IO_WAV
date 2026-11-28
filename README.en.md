@@ -112,3 +112,10 @@ IO_Bit is loaded from `vendor/` (after composer install) or include_path.
 # More detail
 
 - https://github.com/yoya/IO_WAV/wiki
+
+## Use of IO_Bit
+
+Chunk sizes and sample rates are read with `getUI32LE()`.
+When running without Composer, add the directories where the libraries are placed to the PHP `include_path`.
+
+[IO_Bit Wiki](https://github.com/yoya/IO_Bit/wiki)
