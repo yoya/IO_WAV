@@ -153,5 +153,145 @@ check('outside: sample output', true, strpos($stdout, "Chunk[1] ID:data Size:4")
 unlink($proj.'/test.wav');
 rmdir($proj);
 
+/*
+ * test data (tests/data/make.php): values from the RIFF/WAVE spec / the generator
+ */
+$datadir = $root.'/tests/data';
+require_once 'IO/WAV.php';
+$errors = array();
+set_error_handler(function ($errno, $errstr) use (&$errors) { $errors[] = $errstr; return true; });
+function parseFile($name) {
+    global $datadir;
+    $wav = new IO_WAV();
+    $wav->parse(file_get_contents("$datadir/$name"));
+    return $wav;
+}
+// chunk fields without Data (checked separately)
+function fields($chunk) {
+    unset($chunk['Data']);
+    return $chunk;
+}
+function ids($wav) {
+    return array_map(function ($c) { return array($c['ChunkID'], $c['ChunkSize'], $c['_chunkOffset']); }, $wav->_wavChunks);
+}
+
+// pcm16.wav
+$wav = parseFile('pcm16.wav');
+check('pcm16: RIFF length', filesize("$datadir/pcm16.wav") - 8, $wav->_RIFFLength);
+check('pcm16: chunks (offset, odd size + pad)', array(array('fmt ', 16, 12), array('LIST', 32, 36), array('JUNK', 3, 76), array('data', 40, 88)), ids($wav));
+check('pcm16: fmt', array('_chunkOffset' => 12, '_chunkSize' => 16, 'ChunkID' => 'fmt ', 'ChunkSize' => 16, 'FormatTag' => 1, 'Channels' => 2,
+                          'SamplesPerSec' => 44100, 'AvgBytesPerSec' => 176400, 'BlockAlign' => 4, 'BitsPerSample' => 16), $wav->_wavChunks[0]);
+check('pcm16: LIST data', 'INFO'."INAM".pack('V', 5)."test\0\0"."ISFT".pack('V', 5)."make\0\0", $wav->_wavChunks[1]['Data']);
+check('pcm16: JUNK data', 'odd', $wav->_wavChunks[2]['Data']);
+check('pcm16: data frame 9', pack('vv', 9000, (-9000) & 0xFFFF), substr($wav->_wavChunks[3]['Data'], 36, 4));
+// pcm8_odd.wav: odd size data, then a chunk after the pad byte
+$wav = parseFile('pcm8_odd.wav');
+check('pcm8: chunks', array(array('fmt ', 16, 12), array('data', 5, 36), array('cue ', 4, 50)), ids($wav));
+check('pcm8: fmt', array(1, 1, 8000, 8000, 1, 8), array_values(array_slice(fields($wav->_wavChunks[0]), 4)));
+check('pcm8: data', "\x80\x90\xA0\x70\x60", $wav->_wavChunks[1]['Data']);
+check('pcm8: chunk after pad', pack('V', 0), $wav->_wavChunks[2]['Data']);
+// extensible.wav
+$wav = parseFile('extensible.wav');
+check('extensible: chunks', array(array('fmt ', 40, 12), array('fact', 4, 60), array('data', 12, 72)), ids($wav));
+check('extensible: fmt', array('FormatTag' => 0xFFFE, 'Channels' => 2, 'SamplesPerSec' => 48000, 'AvgBytesPerSec' => 288000, 'BlockAlign' => 6,
+                               'BitsPerSample' => 24, 'cbSize' => 22, 'ValidBitsPerSample' => 24, 'ChannelMask' => 3,
+                               'SubFormat' => "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xAA\x00\x38\x9B\x71"),
+      array_slice($wav->_wavChunks[0], 4));
+check('extensible: fact', pack('V', 2), $wav->_wavChunks[1]['Data']);
+// adpcm.wav
+$wav = parseFile('adpcm.wav');
+check('adpcm: chunks', array(array('fmt ', 50, 12), array('fact', 4, 70), array('data', 256, 82)), ids($wav));
+check('adpcm: fmt', array('FormatTag' => 2, 'Channels' => 1, 'SamplesPerSec' => 8000, 'AvgBytesPerSec' => 4096, 'BlockAlign' => 256,
+                          'BitsPerSample' => 4, 'cbSize' => 32, 'SamplesPerBlock' => 500, 'NumCoef' => 7),
+      array_slice($wav->_wavChunks[0], 4));
+check('adpcm: data', str_repeat("\x11", 256), $wav->_wavChunks[2]['Data']);
+// float.wav: WAVEFORMATEX with cbSize 0
+$wav = parseFile('float.wav');
+check('float: fmt', array('FormatTag' => 3, 'Channels' => 1, 'SamplesPerSec' => 22050, 'AvgBytesPerSec' => 88200, 'BlockAlign' => 4,
+                          'BitsPerSample' => 32, 'cbSize' => 0), array_slice($wav->_wavChunks[0], 4));
+check('float: data', array(0.5, -0.25), array_values(unpack('g2', $wav->_wavChunks[2]['Data'])));
+// waveformat14.wav: no wBitsPerSample
+$wav = parseFile('waveformat14.wav');
+check('waveformat14: fmt', array('FormatTag' => 7, 'Channels' => 1, 'SamplesPerSec' => 8000, 'AvgBytesPerSec' => 8000, 'BlockAlign' => 1),
+      array_slice($wav->_wavChunks[0], 4));
+check('waveformat14: data after the pad byte', array(array('fmt ', 14, 12), array('data', 3, 34)), ids($wav));
+check('parse warnings', array(), $errors);
+check('format names', array('PCM', 'ADPCM', 'IEEE_FLOAT', 'MULAW', 'EXTENSIBLE', 'Unknown WAVE_FORMAT'),
+      array_map(function ($t) use ($wav) { return $wav->getFormatName($t); }, array(1, 2, 3, 7, 0xFFFE, 0x1234)));
+
+// dump of every data file: no PHP warnings
+$dumps = array();
+foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'float.wav', 'waveformat14.wav') as $name) {
+    $wav = parseFile($name);
+    ob_start();
+    $wav->dump();
+    $dumps[$name] = ob_get_clean();
+    ob_start();
+    $wav->dump(array('hexdump' => true));
+    ob_end_clean();
+    check("dump $name: warnings", array(), $errors);
+    check("dump $name: RIFF length", 0, strpos($dumps[$name], "RIFF conainter Length:".(filesize("$datadir/$name") - 8)."\n"));
+}
+check('dump pcm16', "WAVE Chunks(count:4)\nChunk[0] ID:fmt  Size:16\n    FormatTag:1(PCM) Channels:2 SamplesPerSec:44100\n    AvgBytesPerSec:176400 BlockAlign:4 BitsPerSample:16\n"
+      ."Chunk[1] ID:LIST Size:32\n    Data(size:32)\nChunk[2] ID:JUNK Size:3\n    Data(size:3)\nChunk[3] ID:data Size:40\n    Data(size:40)\n",
+      substr($dumps['pcm16.wav'], strlen("RIFF conainter Length:128\n")));
+check('dump extensible', true, strpos($dumps['extensible.wav'], "    cbSize:22\n    ValidBitsPerSample:24 ChannelMask:3\n    SubFormat:0100 0000 0000 1000 8000 00aa 0038 9b71 \n") !== false);
+check('dump adpcm', true, strpos($dumps['adpcm.wav'], "    cbSize:32\n    SamplesPerBlock:500 NumCoef:7\n") !== false);
+check('dump float', true, strpos($dumps['float.wav'], "FormatTag:3(IEEE_FLOAT)") !== false && strpos($dumps['float.wav'], "    cbSize:0\n") !== false);
+check('dump waveformat14', true, strpos($dumps['waveformat14.wav'], "    AvgBytesPerSec:8000 BlockAlign:1\nChunk[1]") !== false);
+restore_error_handler();
+
+// PCM with an 18 byte fmt: a warning on STDERR, cbSize read
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', "$datadir/pcm_fmt18.wav"), '');
+check('pcm_fmt18: exit status', 0, $status);
+check('pcm_fmt18: warning', "Warning: too long fmt chunk for audio format PCM\n", $stderr);
+check('pcm_fmt18: dump', true, strpos($stdout, "BitsPerSample:16\n    cbSize:0\nChunk[1] ID:data Size:2\n") !== false);
+
+// broken input
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', "$datadir/truncated.wav"), '');
+check('truncated: exit status', 0, $status);
+check('truncated: warning', "WARNING: getData: 128 < 96 + 40\n", $stderr);
+check('truncated: chunks', true, strpos($stdout, "WAVE Chunks(count:4)\n") !== false);
+check('truncated: data chunk without Data', "Chunk[3] ID:data Size:40\n", substr($stdout, strpos($stdout, 'Chunk[3]')));
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', "$datadir/not_wave.wav"), '');
+check('not_wave: exit status', 1, $status);
+check('not_wave: message', "must be start with WAVE\n", $stderr);
+// every prefix of pcm16.wav: an exception (no WAVE), a parse, or a warning; never a hang or a PHP warning
+list($status, $stdout, $stderr) = runPHP(array('-r', '
+require "IO/WAV.php";
+$warnings = 0;
+set_error_handler(function () use (&$warnings) { $warnings++; return true; });
+$data = file_get_contents($argv[1]);
+$r = array();
+for ($n = 0; $n < strlen($data); $n++) {
+    $w = new IO_WAV();
+    try {
+        $w->parse(substr($data, 0, $n));
+        $r[] = count($w->_wavChunks);
+    } catch (Exception $e) {
+        $r[] = "e";
+    }
+}
+echo implode(",", $r)."|$warnings";', "$datadir/pcm16.wav"), '');
+$expect = array();
+for ($n = 0; $n < 136; $n++) {
+    // RIFF header and WAVE: 12 bytes; then chunks start at 12, 36, 76, 88
+    $expect[] = ($n < 12) ? 'e' : (($n < 20) ? 0 : (($n < 44) ? 1 : (($n < 84) ? 2 : (($n < 96) ? 3 : 4))));
+}
+check('pcm16 prefixes: chunk counts', implode(',', $expect).'|0', $stdout);
+// a prefix ending inside a chunk body (fmt 16, LIST 32, JUNK 3, data 40 bytes) warns
+check('pcm16 prefixes: truncated chunk warnings', 16 + 32 + 3 + 40, substr_count($stderr, "WARNING: get"));
+
+// wavdump -h on the data files: exit status 0, no warnings
+foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'float.wav', 'waveformat14.wav') as $name) {
+    list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-f', "$datadir/$name"), '');
+    check("wavdump $name: exit status", 0, $status);
+    check("wavdump $name: stderr", '', $stderr);
+    check("wavdump $name: output", $dumps[$name], $stdout);
+    list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-h', '-f', "$datadir/$name"), '');
+    check("wavdump -h $name: exit status", 0, $status);
+    check("wavdump -h $name: stderr", '', $stderr);
+}
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
