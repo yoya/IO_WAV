@@ -27,7 +27,7 @@ MIT License
 
 ```
 % php vendor/yoya/io_wav/sample/wavdump.php -f test.wav
-RIFF conainter Length:16062
+RIFF container Length:16062
 WAVE Chunks(count:3)
 Chunk[0] ID:fmt  Size:16
     FormatTag:1(PCM) Channels:1 SamplesPerSec:8000
@@ -90,9 +90,11 @@ data:16000 bytes
 - `fact`, `LIST` などの中身は解釈せず、`Data` のまま持ちます。
 - RIFF ヘッダのサイズがファイルの大きさと合っているかは確かめません。
 - `parse()` は警告を STDERR に直接書きます。
-- 先頭が `RIFF` でないデータでは、dump の `RIFF conainter Length:` の値が空になります。
+- 先頭が `RIFF` でないデータでは、dump の `RIFF container Length:` の値が空になります。
 - wavdump.php の `-h` は受け付けますが、出力は変わりません。
 - 同じオブジェクトで `parse()` を 2 回呼ぶと、`_wavChunks` に追記されます。
+- RF64 (先頭が `RF64`) は読めません。`parse()` は `must be start with WAVE` の Exception を投げます。
+- 大きさが決まらないまま書き出された WAV (パイプへの出力などで、RIFF や `data` のサイズが 0xFFFFFFFF) は読めません。`data` チャンクで `WARNING: ...` を出し、`Data` の無いチャンクを加えて読み込みを終えます。
 
 # Test
 

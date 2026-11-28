@@ -27,7 +27,7 @@ Run the sample at the top of the project where you installed it with Composer (I
 
 ```
 % php vendor/yoya/io_wav/sample/wavdump.php -f test.wav
-RIFF conainter Length:16062
+RIFF container Length:16062
 WAVE Chunks(count:3)
 Chunk[0] ID:fmt  Size:16
     FormatTag:1(PCM) Channels:1 SamplesPerSec:8000
@@ -90,9 +90,11 @@ data:16000 bytes
 - The contents of `fact`, `LIST` and others are not interpreted; they are kept as `Data`.
 - The size in the RIFF header is not checked against the file size.
 - `parse()` writes warnings directly to STDERR.
-- For data not starting with `RIFF`, the value of `RIFF conainter Length:` in the dump is empty.
+- For data not starting with `RIFF`, the value of `RIFF container Length:` in the dump is empty.
 - wavdump.php accepts `-h`, but the output does not change.
 - Calling `parse()` twice on the same object appends to `_wavChunks`.
+- RF64 (starting with `RF64`) is not supported. `parse()` throws the Exception `must be start with WAVE`.
+- A WAV written without knowing its size (for example output to a pipe, with the RIFF and `data` sizes set to 0xFFFFFFFF) cannot be read. At the `data` chunk, `parse()` gives `WARNING: ...`, adds the chunk without `Data` and stops reading.
 
 # Test
 
