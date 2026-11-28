@@ -142,7 +142,7 @@ class IO_WAV {
             $opts["bit"] = $bit;
         }
         if (! is_null($this->_RIFFLength)) {
-            echo "RIFF conainter Length:".$this->_RIFFLength."\n";
+            echo "RIFF container Length:".$this->_RIFFLength."\n";
         }
         echo "WAVE Chunks(count:".count($this->_wavChunks).")\n";
         foreach ($this->_wavChunks as $idx => $chunk) {

@@ -230,11 +230,11 @@ foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'floa
     $wav->dump(array('hexdump' => true));
     ob_end_clean();
     check("dump $name: warnings", array(), $errors);
-    check("dump $name: RIFF length", 0, strpos($dumps[$name], "RIFF conainter Length:".(filesize("$datadir/$name") - 8)."\n"));
+    check("dump $name: RIFF length", 0, strpos($dumps[$name], "RIFF container Length:".(filesize("$datadir/$name") - 8)."\n"));
 }
 check('dump pcm16', "WAVE Chunks(count:4)\nChunk[0] ID:fmt  Size:16\n    FormatTag:1(PCM) Channels:2 SamplesPerSec:44100\n    AvgBytesPerSec:176400 BlockAlign:4 BitsPerSample:16\n"
       ."Chunk[1] ID:LIST Size:32\n    Data(size:32)\nChunk[2] ID:JUNK Size:3\n    Data(size:3)\nChunk[3] ID:data Size:40\n    Data(size:40)\n",
-      substr($dumps['pcm16.wav'], strlen("RIFF conainter Length:128\n")));
+      substr($dumps['pcm16.wav'], strlen("RIFF container Length:128\n")));
 check('dump extensible', true, strpos($dumps['extensible.wav'], "    cbSize:22\n    ValidBitsPerSample:24 ChannelMask:3\n    SubFormat:0100 0000 0000 1000 8000 00aa 0038 9b71 \n") !== false);
 check('dump adpcm', true, strpos($dumps['adpcm.wav'], "    cbSize:32\n    SamplesPerBlock:500 NumCoef:7\n") !== false);
 check('dump float', true, strpos($dumps['float.wav'], "FormatTag:3(IEEE_FLOAT)") !== false && strpos($dumps['float.wav'], "    cbSize:0\n") !== false);
