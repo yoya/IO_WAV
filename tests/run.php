@@ -389,5 +389,23 @@ $wav = parseFile('waveformat14.wav');
 $wav->_wavChunks[0]['BitsPerSample'] = 8;
 check('build fmt fields too long: exception', 'build: chunk[0](fmt ) fields (16 bytes) exceed the chunk size(14) in the input', buildThrows($wav));
 
+/*
+ * sample/wavrebuild.php
+ */
+list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php'), '');
+check('wavrebuild no argument: exit status', 1, $status);
+check('wavrebuild no argument: usage', 0, strpos($stdout, "Usage: php wavrebuild.php"));
+list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php', '-f', "$datadir/pcm16.wav"), '');
+check('wavrebuild: exit status', array(0, ''), array($status, $stderr));
+check('wavrebuild: output', md5(dataFile('pcm16.wav')), md5($stdout));
+list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php', '-f', '-'), dataFile('extensible.wav'));
+check('wavrebuild stdin: output', md5(dataFile('extensible.wav')), md5($stdout));
+list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php', '-f', "$datadir/truncated.wav"), '');
+check('wavrebuild truncated: exit status', 1, $status);
+check('wavrebuild truncated: message', "WARNING: getData: 128 < 96 + 40\nbuild: chunk[3](data) is truncated in the input\n", $stderr);
+check('wavrebuild truncated: no output', '', $stdout);
+list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php', '-f', "$datadir/not_wave.wav"), '');
+check('wavrebuild not_wave: exit status', array(1, "must be start with WAVE\n"), array($status, $stderr));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
