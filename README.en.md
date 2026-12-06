@@ -4,8 +4,7 @@ IO_WAV
 Japanese version: [README.md](README.md)
 
 A PHP library for parsing and dumping the chunk structure of RIFF/WAVE (extension .wav). It requires IO_Bit.
-It reads the list of chunks and the contents of the fmt chunk into arrays (parse), and dumps them (dump).
-The current `build()` does not write WAV chunks. It is an early prototype.
+It reads the list of chunks and the contents of the fmt chunk into arrays (parse), dumps them (dump), and writes them back to WAV (build).
 Not limited in use, free to copy and modify under the MIT license.
 Please contact me if it does not work in your environment or if you want new features.
 
@@ -38,6 +37,14 @@ Chunk[2] ID:data Size:16000
     Data(size:16000)
 ```
 
+With `-h`, the original bytes of the RIFF header and of each chunk (chunk header, contents and pad byte) are printed as a hex dump after their information.
+
+- wavrebuild.php (builds the WAV again from what was read and writes it to standard output; `-f -` reads standard input)
+
+```
+% php vendor/yoya/io_wav/sample/wavrebuild.php -f test.wav > out.wav
+```
+
 - Using it from PHP (prints the format and the size of the data chunk)
 
 ```php
@@ -68,8 +75,8 @@ data:16000 bytes
 
 | Class | Role |
 |---|---|
-| `IO_WAV` | The whole WAV file. `parse()` and `dump()` |
-| `IO_Bit` (separate package) | Byte and bit level reading |
+| `IO_WAV` | The whole WAV file. `parse()`, `dump()` and `build()` |
+| `IO_Bit` (separate package) | Byte and bit level reading and writing |
 
 - `parse()` stores the result in properties.
   - `_RIFFLength`: the size in the RIFF header. Data starting directly with `WAVE` (without `RIFF`) is also accepted; then it is `false`
@@ -79,19 +86,24 @@ data:16000 bytes
   - Others (`data`, `fact`, `LIST` and so on): the contents as they are in `Data`
 - The pad byte after a chunk of odd size is skipped.
 - `getFormatName()` gives the name of a `FormatTag` value (`PCM`, `ADPCM`, `IEEE_FLOAT`, `ALAW`, `MULAW`, `MPEGLAYER3`, `SWF_ADPCM`, `EXTENSIBLE` and so on). An unknown value gives `Unknown WAVE_FORMAT`.
+- `build()` builds a WAV from `_wavChunks` and returns it as a string.
+  - For `fmt ` it writes the fields that were read, and copies the rest that parse does not read (the ADPCM coefficients and so on) from the original input. Other chunks are written from `Data`.
+  - `ChunkSize` and the size in the RIFF header are recomputed from what is written. When `_RIFFLength` is `false`, no RIFF header is written and the output starts with `WAVE`.
+  - A chunk of odd size is followed by a pad byte. The value in the original input is used as it is (even when not 0), otherwise 0.
+  - An added chunk needs only `ChunkID` and `Data` (no `_chunkOffset`).
+  - For what cannot be written back (a chunk cut off in the input, a chunk without `Data`, a `ChunkID` not of 4 bytes, fmt fields longer than the chunk in the input) it throws an Exception.
 - `parse()` throws an Exception when the data does not start with `WAVE` (or `RIFF` and the size followed by `WAVE`). wavdump.php prints the message to STDERR and exits with status 1.
 - When the data ends in the middle of a chunk, `parse()` prints `WARNING: ...` to STDERR, adds that chunk with what could be read (without `Data`) and stops.
 
 # Known limitations
 
-- Reading and dumping only. `build()` does not write WAV chunks (it refers to an undefined property; it only gives warnings and outputs nothing).
 - When the fmt chunk is larger than 18 bytes, every format other than ADPCM is read as WAVEFORMATEXTENSIBLE. The extension of MPEGLAYER3 and others is not interpreted correctly, and when the chunk is shorter than 40 bytes the contents of the next chunk are read as well.
 - The ADPCM coefficients (`NumCoef` of them) are not read.
 - The contents of `fact`, `LIST` and others are not interpreted; they are kept as `Data`.
 - The size in the RIFF header is not checked against the file size.
 - `parse()` writes warnings directly to STDERR.
 - For data not starting with `RIFF`, the value of `RIFF container Length:` in the dump is empty.
-- wavdump.php accepts `-h`, but the output does not change.
+- Inputs for which `build()` does not give the same bytes: the size in the RIFF header does not match the file size (recomputed), the pad byte of the last chunk is missing (0 is added), fewer than 8 bytes remain after the last chunk (not written).
 - Calling `parse()` twice on the same object appends to `_wavChunks`.
 - RF64 (starting with `RF64`) is not supported. `parse()` throws the Exception `must be start with WAVE`.
 - A WAV written without knowing its size (for example output to a pipe, with the RIFF and `data` sizes set to 0xFFFFFFFF) cannot be read. At the `data` chunk, `parse()` gives `WARNING: ...`, adds the chunk without `Data` and stops reading.
