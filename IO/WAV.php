@@ -143,17 +143,32 @@ class IO_WAV {
         }
         if (! is_null($this->_RIFFLength)) {
             echo "RIFF container Length:".$this->_RIFFLength."\n";
+            if ($opts['hexdump']) {
+                // "RIFF" size "WAVE", or "WAVE" only
+                $bit->hexdump(0, ($this->_RIFFLength === false) ? 4 : 12);
+            }
         }
         echo "WAVE Chunks(count:".count($this->_wavChunks).")\n";
         foreach ($this->_wavChunks as $idx => $chunk) {
             echo "Chunk[$idx]";
             $this->dumpChunk($chunk, $opts);
+            if ($opts['hexdump'] && isset($chunk["_chunkOffset"])) {
+                $this->hexdumpChunk($bit, $chunk);
+            }
         }
     }
-    function dumpChunk($chunk, $opts = []) {
-        if ($opts['hexdump']) {
-            $bit = $opts["bit"];
+    // the chunk header, data and pad byte in the input (to the end if truncated)
+    function hexdumpChunk($bit, $chunk) {
+        $offset = $chunk["_chunkOffset"];
+        $size = $chunk["_chunkSize"];
+        if (is_null($size)) {
+            $length = strlen($this->_wavdata) - $offset;
+        } else {
+            $length = min(8 + $size + ($size % 2), strlen($this->_wavdata) - $offset);
         }
+        $bit->hexdump($offset, $length);
+    }
+    function dumpChunk($chunk, $opts = []) {
         $chunkID = $chunk["ChunkID"];
         $chunkSize = $chunk["ChunkSize"];
         echo " ID:$chunkID Size:$chunkSize\n";

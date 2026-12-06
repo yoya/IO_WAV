@@ -293,5 +293,28 @@ foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'floa
     check("wavdump -h $name: stderr", '', $stderr);
 }
 
+/*
+ * -h: hexdump of the RIFF header and of each chunk (header, data, pad byte)
+ */
+// hexdump lines (column header and 0x... rows) removed
+function stripHexdump($out) {
+    return preg_replace('/^(             0  1  2 .*|0x[0-9a-f]{8} .*)\n/m', '', $out);
+}
+list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-h', '-f', "$datadir/pcm8_odd.wav"), '');
+check('wavdump -h pcm8_odd: RIFF header', true, strpos($stdout, "RIFF container Length:54\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000000  52 49 46 46 36 00 00 00  57 41 56 45 ") !== false);
+// data chunk at 36: header, 5 bytes, pad byte
+check('wavdump -h pcm8_odd: data chunk', true, strpos($stdout, "    Data(size:5)\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000020              64 61 74 61  05 00 00 00 80 90 a0 70      data       p\n0x00000030  60 00 ") !== false);
+check('wavdump -h pcm8_odd: hexdump count', 4, substr_count($stdout, "0123456789abcdef\n"));
+foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'float.wav', 'waveformat14.wav') as $name) {
+    list($status, $stdout, $stderr) = runPHP(array('sample/wavdump.php', '-h', '-f', "$datadir/$name"), '');
+    check("wavdump -h $name: same dump without the hexdump", $dumps[$name], stripHexdump($stdout));
+    check("wavdump -h $name: a hexdump per chunk and the header", count(parseFile($name)->_wavChunks) + 1, substr_count($stdout, "0123456789abcdef\n"));
+}
+// dump(): WAVE without RIFF header (4 bytes), truncated chunk (to the end of the input)
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/WAV.php"; $w = new IO_WAV(); $w->parse(stream_get_contents(STDIN)); $w->dump(array("hexdump" => true));'), substr(wav(array($fmt, chunk('data', 'abcdefgh'))), 8, -4));
+check('dump hexdump: exit status', 0, $status);
+check('dump hexdump: WAVE only header', true, strpos($stdout, "RIFF container Length:\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000000  57 41 56 45  ") !== false);
+check('dump hexdump: truncated chunk', true, strpos($stdout, "Chunk[1] ID:data Size:8\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000010                                       64 61 74 61              data\n0x00000020  08 00 00 00 61 62 63 64  ") !== false);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
