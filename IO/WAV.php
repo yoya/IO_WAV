@@ -223,11 +223,98 @@ class IO_WAV {
             break;
         }
     }
+    /*
+     * build: the RIFF header and the chunks from the parsed values.
+     * fmt fields are written from the chunk, the rest of the fmt chunk
+     * (ADPCM coefficients etc.) and the pad byte are taken from the input.
+     * Other chunks are written from Data. RIFF length and ChunkSize are
+     * recomputed.
+     */
     function build($opts = []) {
-        $bit = new IO_Bit();
-        foreach ($this->_jpegChunk as $chunk) {
-            $chunk->build($bit);
+        $body = "";
+        foreach ($this->_wavChunks as $idx => $chunk) {
+            $body .= $this->buildChunk($idx, $chunk);
         }
-        echo $bit->output();
+        if ($this->_RIFFLength === false) {
+            return "WAVE".$body;
+        }
+        $bit = new IO_Bit();
+        $bit->putData("RIFF");
+        $bit->putUI32LE(4 + strlen($body));
+        $bit->putData("WAVE");
+        return $bit->output().$body;
+    }
+    function buildChunk($idx, $chunk) {
+        if (! isset($chunk["ChunkID"]) || (strlen($chunk["ChunkID"]) !== 4)) {
+            throw new Exception("build: chunk[$idx] has no 4 byte ChunkID");
+        }
+        $chunkID = $chunk["ChunkID"];
+        $origOffset = isset($chunk["_chunkOffset"]) ? $chunk["_chunkOffset"] : null;
+        $origSize = isset($chunk["_chunkSize"]) ? $chunk["_chunkSize"] : null;
+        if (! is_null($origOffset) &&
+            (is_null($origSize) || (strlen($this->_wavdata) < $origOffset + 8 + $origSize))) {
+            throw new Exception("build: chunk[$idx]($chunkID) is truncated in the input");
+        }
+        if ($chunkID === "fmt ") {
+            $data = $this->buildFmt($chunk);
+            if (! is_null($origSize)) {
+                if (strlen($data) > $origSize) {
+                    throw new Exception("build: chunk[$idx](fmt ) fields (".strlen($data)." bytes) exceed the chunk size($origSize) in the input");
+                }
+                // the part parse does not read
+                $data .= substr($this->_wavdata, $origOffset + 8 + strlen($data), $origSize - strlen($data));
+            }
+        } else {
+            if (! isset($chunk["Data"])) {
+                throw new Exception("build: chunk[$idx]($chunkID) has no Data");
+            }
+            $data = $chunk["Data"];
+        }
+        $size = strlen($data);
+        $bit = new IO_Bit();
+        $bit->putData($chunkID);
+        $bit->putUI32LE($size);
+        $bit->putData($data);
+        if ($size % 2) {
+            // pad byte: as in the input (some writers do not put 0), or 0
+            $pad = "\0";
+            if (! is_null($origSize) && ($origSize % 2)) {
+                $padOffset = $origOffset + 8 + $origSize;
+                if ($padOffset < strlen($this->_wavdata)) {
+                    $pad = $this->_wavdata[$padOffset];
+                }
+            }
+            $bit->putData($pad);
+        }
+        return $bit->output();
+    }
+    // fmt fields present in the chunk (as parse reads them)
+    function buildFmt($chunk) {
+        $bit = new IO_Bit();
+        $bit->putUI16LE($chunk["FormatTag"]);
+        $bit->putUI16LE($chunk["Channels"]);
+        $bit->putUI32LE($chunk["SamplesPerSec"]);
+        $bit->putUI32LE($chunk["AvgBytesPerSec"]);
+        $bit->putUI16LE($chunk["BlockAlign"]);
+        if (! isset($chunk["BitsPerSample"])) {
+            return $bit->output();
+        }
+        $bit->putUI16LE($chunk["BitsPerSample"]);
+        if (! isset($chunk["cbSize"])) {
+            return $bit->output();
+        }
+        $bit->putUI16LE($chunk["cbSize"]);
+        if (isset($chunk["SamplesPerBlock"])) {
+            $bit->putUI16LE($chunk["SamplesPerBlock"]);
+            $bit->putUI16LE($chunk["NumCoef"]);
+        } else if (isset($chunk["ValidBitsPerSample"])) {
+            $bit->putUI16LE($chunk["ValidBitsPerSample"]);
+            $bit->putUI32LE($chunk["ChannelMask"]);
+            if (strlen($chunk["SubFormat"]) !== 16) {
+                throw new Exception("build: fmt SubFormat must be 16 bytes");
+            }
+            $bit->putData($chunk["SubFormat"]);
+        }
+        return $bit->output();
     }
 }

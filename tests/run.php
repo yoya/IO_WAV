@@ -160,6 +160,10 @@ $datadir = $root.'/tests/data';
 require_once 'IO/WAV.php';
 $errors = array();
 set_error_handler(function ($errno, $errstr) use (&$errors) { $errors[] = $errstr; return true; });
+function dataFile($name) {
+    global $datadir;
+    return file_get_contents("$datadir/$name");
+}
 function parseFile($name) {
     global $datadir;
     $wav = new IO_WAV();
@@ -315,6 +319,75 @@ list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/WAV.php"; $w =
 check('dump hexdump: exit status', 0, $status);
 check('dump hexdump: WAVE only header', true, strpos($stdout, "RIFF container Length:\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000000  57 41 56 45  ") !== false);
 check('dump hexdump: truncated chunk', true, strpos($stdout, "Chunk[1] ID:data Size:8\n             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n0x00000010                                       64 61 74 61              data\n0x00000020  08 00 00 00 61 62 63 64  ") !== false);
+
+/*
+ * build: round trip of the data files
+ */
+set_error_handler(function ($errno, $errstr) use (&$errors) { $errors[] = $errstr; return true; });
+foreach (array('pcm16.wav', 'pcm8_odd.wav', 'extensible.wav', 'adpcm.wav', 'float.wav', 'waveformat14.wav') as $name) {
+    $data = file_get_contents("$datadir/$name");
+    $wav = new IO_WAV();
+    $wav->parse($data);
+    check("build $name: round trip", md5($data), md5($wav->build()));
+}
+check('build: warnings', array(), $errors);
+restore_error_handler();
+// pcm_fmt18.wav (parse warns on STDERR), WAVE without RIFF header, a non-zero pad byte
+$roundtrip = 'require "IO/WAV.php"; $d = stream_get_contents(STDIN); $w = new IO_WAV(); $w->parse($d); echo ($w->build() === $d) ? "same" : bin2hex($w->build());';
+list($status, $stdout, $stderr) = runPHP(array('-r', $roundtrip), file_get_contents("$datadir/pcm_fmt18.wav"));
+check('build pcm_fmt18: round trip', 'same', $stdout);
+list($status, $stdout, $stderr) = runPHP(array('-r', $roundtrip), substr(wav(array($fmt, chunk('data', 'abcd'))), 8));
+check('build WAVE only: round trip', 'same', $stdout);
+list($status, $stdout, $stderr) = runPHP(array('-r', $roundtrip), wav(array($fmt, 'JUNK'.pack('V', 3).'abcX', chunk('data', 'abcd'))));
+check('build non-zero pad byte: round trip', 'same', $stdout);
+// the pad byte missing at the end of the input is written as 0
+list($status, $stdout, $stderr) = runPHP(array('-r', $roundtrip), substr(wav(array($fmt, chunk('data', 'abc'))), 0, -1));
+check('build no pad at end: pad added', bin2hex(wav(array($fmt, chunk('data', 'abc')))), $stdout);
+
+/*
+ * build: edited values, ChunkSize and RIFF length recomputed
+ */
+$wav = parseFile('pcm8_odd.wav');
+$wav->_wavChunks[0]['SamplesPerSec'] = 11025;
+$wav->_wavChunks[0]['AvgBytesPerSec'] = 11025;
+$wav->_wavChunks[1]['Data'] = "\x80\x81\x82\x83\x84\x85"; // 5 -> 6 bytes, no pad byte
+$wav->_wavChunks[] = array('ChunkID' => 'LIST', 'Data' => 'INFOx'); // new chunk, 0 pad byte
+$out = $wav->build();
+check('build edited: output', wav(array(chunk('fmt ', pack('vvVVvv', 1, 1, 11025, 11025, 1, 8)), chunk('data', "\x80\x81\x82\x83\x84\x85"),
+                                        chunk('cue ', pack('V', 0)), chunk('LIST', 'INFOx'))), $out);
+$wav2 = new IO_WAV();
+$wav2->parse($out);
+check('build edited: parsed again', array(array('fmt ', 16, 12), array('data', 6, 36), array('cue ', 4, 50), array('LIST', 5, 62)), ids($wav2));
+check('build edited: RIFF length', strlen($out) - 8, $wav2->_RIFFLength);
+// adpcm.wav: fmt fields are written, the coefficients after them are kept
+$wav = parseFile('adpcm.wav');
+$wav->_wavChunks[0]['SamplesPerBlock'] = 499;
+$out = $wav->build();
+$wav2 = new IO_WAV();
+$wav2->parse($out);
+check('build adpcm edited: SamplesPerBlock', 499, $wav2->_wavChunks[0]['SamplesPerBlock']);
+check('build adpcm edited: coefficients kept', substr(dataFile('adpcm.wav'), 12 + 8 + 22, 28), substr($out, 12 + 8 + 22, 28));
+// what build can not carry over: an exception
+function buildThrows($wav) {
+    try {
+        $wav->build();
+    } catch (Exception $e) {
+        return $e->getMessage();
+    }
+    return 'no exception';
+}
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/WAV.php"; $w = new IO_WAV(); $w->parse(stream_get_contents(STDIN)); try { $w->build(); echo "no exception"; } catch (Exception $e) { echo $e->getMessage(); }'), file_get_contents("$datadir/truncated.wav"));
+check('build truncated: exception', 'build: chunk[3](data) is truncated in the input', $stdout);
+$wav = parseFile('pcm16.wav');
+$wav->_wavChunks[] = array('ChunkID' => 'abc', 'Data' => '');
+check('build bad ChunkID: exception', 'build: chunk[4] has no 4 byte ChunkID', buildThrows($wav));
+$wav = parseFile('pcm16.wav');
+unset($wav->_wavChunks[3]['Data']);
+check('build no Data: exception', 'build: chunk[3](data) has no Data', buildThrows($wav));
+// fmt of 14 bytes with BitsPerSample added: more than the input has
+$wav = parseFile('waveformat14.wav');
+$wav->_wavChunks[0]['BitsPerSample'] = 8;
+check('build fmt fields too long: exception', 'build: chunk[0](fmt ) fields (16 bytes) exceed the chunk size(14) in the input', buildThrows($wav));
 
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
