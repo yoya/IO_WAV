@@ -407,5 +407,29 @@ check('wavrebuild truncated: no output', '', $stdout);
 list($status, $stdout, $stderr) = runPHP(array('sample/wavrebuild.php', '-f', "$datadir/not_wave.wav"), '');
 check('wavrebuild not_wave: exit status', array(1, "must be start with WAVE\n"), array($status, $stderr));
 
+// Reusing the parser must give the same output as parsing the second file alone.
+$used = new IO_WAV();
+$used->parse(file_get_contents(__DIR__.'/data/extensible.wav'));
+$second = file_get_contents(__DIR__.'/data/pcm16.wav');
+$used->parse($second);
+$fresh = new IO_WAV();
+$fresh->parse($second);
+check('parse twice: second file only', $fresh->build(), $used->build());
+
+// The next chunk and the pad byte are not part of fmt.
+foreach ([[0x55, 12, 12], [0xfffe, 22, 10], [0xfffe, 4, 22], [2, 4, 3], [2, 2, 4]] as $case) {
+    list($tag, $cb, $n) = $case;
+    $body = pack('vvVVvvv', $tag, 2, 44100, 16000, 1, 0, $cb).str_repeat("x", $n);
+    $bytes = wav([chunk('fmt ', $body), chunk('data', str_repeat('A', 32))]);
+    $w = new IO_WAV();
+    $w->parse($bytes);
+    $f = $w->_wavChunks[0];
+    check("fmt extension $tag/$cb/$n", false, isset($f['SubFormat']) || isset($f['SamplesPerBlock']));
+    check("fmt round trip $tag/$cb/$n", $bytes, $w->build());
+    ob_start();
+    $w->dump();
+    check("fmt dump $tag/$cb/$n", false, strpos(ob_get_clean(), 'SubFormat:'));
+}
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

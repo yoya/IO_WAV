@@ -82,7 +82,7 @@ data:16000 bytes
   - `_RIFFLength`: the size in the RIFF header. Data starting directly with `WAVE` (without `RIFF`) is also accepted; then it is `false`
   - `_wavChunks`: the array of chunks. Every chunk has `ChunkID`, `ChunkSize` (not including the 8 byte chunk header), `_chunkOffset` (position from the start of the file) and `_chunkSize`
 - Contents of each chunk
-  - `fmt `: `FormatTag`, `Channels`, `SamplesPerSec`, `AvgBytesPerSec`, `BlockAlign`. `BitsPerSample` is also read when the chunk is larger than 14 bytes, and `cbSize` when larger than 16 bytes. When larger than 18 bytes, `SamplesPerBlock` and `NumCoef` are read for ADPCM (2), and `ValidBitsPerSample`, `ChannelMask` and `SubFormat` (16 byte GUID) as WAVEFORMATEXTENSIBLE for any other `FormatTag`
+  - `fmt ` has a 14-byte common header, plus `BitsPerSample` at 16 bytes and `cbSize` at 18 bytes. ADPCM (2) adds `SamplesPerBlock` and `NumCoef`. EXTENSIBLE (0xFFFE) adds `ValidBitsPerSample`, `ChannelMask` and `SubFormat`. Extension fields must fit both the chunk and `cbSize`.
   - Others (`data`, `fact`, `LIST` and so on): the contents as they are in `Data`
 - The pad byte after a chunk of odd size is skipped.
 - `getFormatName()` gives the name of a `FormatTag` value (`PCM`, `ADPCM`, `IEEE_FLOAT`, `ALAW`, `MULAW`, `MPEGLAYER3`, `SWF_ADPCM`, `EXTENSIBLE` and so on). An unknown value gives `Unknown WAVE_FORMAT`.
@@ -97,14 +97,13 @@ data:16000 bytes
 
 # Known limitations
 
-- When the fmt chunk is larger than 18 bytes, every format other than ADPCM is read as WAVEFORMATEXTENSIBLE. The extension of MPEGLAYER3 and others is not interpreted correctly, and when the chunk is shorter than 40 bytes the contents of the next chunk are read as well.
+- Extensions other than ADPCM and EXTENSIBLE, including MPEGLAYER3, are preserved as raw bytes.
 - The ADPCM coefficients (`NumCoef` of them) are not read.
 - The contents of `fact`, `LIST` and others are not interpreted; they are kept as `Data`.
 - The size in the RIFF header is not checked against the file size.
 - `parse()` writes warnings directly to STDERR.
 - For data not starting with `RIFF`, the value of `RIFF container Length:` in the dump is empty.
 - Inputs for which `build()` does not give the same bytes: the size in the RIFF header does not match the file size (recomputed), the pad byte of the last chunk is missing (0 is added), fewer than 8 bytes remain after the last chunk (not written).
-- Calling `parse()` twice on the same object appends to `_wavChunks`.
 - RF64 (starting with `RF64`) is not supported. `parse()` throws the Exception `must be start with WAVE`.
 - A WAV written without knowing its size (for example output to a pipe, with the RIFF and `data` sizes set to 0xFFFFFFFF) cannot be read. At the `data` chunk, `parse()` gives `WARNING: ...`, adds the chunk without `Data` and stops reading.
 

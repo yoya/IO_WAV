@@ -45,6 +45,7 @@ class IO_WAV {
         return "Unknown WAVE_FORMAT";
     }
     function parse($wavdata) {
+        $this->_wavChunks = array();
         $this->_wavdata = $wavdata;
         $this->_RIFFLength = false;
         $bit = new IO_Bit();
@@ -89,7 +90,7 @@ class IO_WAV {
             // WAVEFORMAT structure
             // https://docs.microsoft.com/en-us/windows/win32/api/mmeapi/ns-mmeapi-waveformat
             if ($chunkSize < 14) {
-                fprintf(STDERR, "Warning: too short fmt chunk (size:$chunkSize < 14)\n");
+                throw new Exception("too short fmt chunk (size:$chunkSize < 14)");
             }
             $formatTag = $bit->getUI16LE();
             $chunk["FormatTag"] = $formatTag;
@@ -97,30 +98,34 @@ class IO_WAV {
             $chunk["SamplesPerSec"] = $bit->getUI32LE();
             $chunk["AvgBytesPerSec"]= $bit->getUI32LE();
             $chunk["BlockAlign"] = $bit->getUI16LE();
-            if ($chunkSize <= 14) {
+            if ($chunkSize < 16) {
                 break;
             }
             // WAVEFORMATEX structure
             // https://docs.microsoft.com/en-us/windows/win32/api/mmeapi/ns-mmeapi-waveformatex
             $chunk["BitsPerSample"] = $bit->getUI16LE(); // for PCM
-            if ($chunkSize <= 16) {
+            if ($chunkSize < 18) {
                 break;
             }
             if ($formatTag === 1) { // PCM
                 fprintf(STDERR, "Warning: too long fmt chunk for audio format PCM\n");
             }
             $chunk["cbSize"] = $bit->getUI16LE();
-            if ($chunkSize <= 18) {
-                break;
-            }
+            $extraSize = min($chunkSize - 18, $chunk["cbSize"]);
             // WAVEFORMATEXTENSIBLE structure
             // https://docs.microsoft.com/ja-jp/windows/win32/api/mmreg/ns-mmreg-waveformatextensible_1
             switch ($formatTag) {
             case self::WAVE_FORMAT_ADPCM:
+                if ($extraSize < 4) {
+                    break;
+                }
                 $chunk["SamplesPerBlock"] = $bit->getUI16LE();
                 $chunk["NumCoef"] = $bit->getUI16LE();
                 break;
-            default:
+            case self::WAVE_FORMAT_EXTENSIBLE:
+                if ($extraSize < 22) {
+                    break;
+                }
                 $chunk["ValidBitsPerSample"] = $bit->getUI16LE();
                 $chunk["ChannelMask"] = $bit->getUI32LE();
                 $chunk["SubFormat"] = $bit->getData(16);  // GUID
@@ -174,6 +179,9 @@ class IO_WAV {
         echo " ID:$chunkID Size:$chunkSize\n";
         switch ($chunkID) {
         case "fmt ":
+            if (! isset($chunk["BlockAlign"])) {
+                break;
+            }
             $formatTag = $chunk["FormatTag"];
             $formatName = self::getFormatName($formatTag);
             echo "    FormatTag:$formatTag($formatName)";
@@ -182,33 +190,27 @@ class IO_WAV {
             echo PHP_EOL;
             echo "    AvgBytesPerSec:".$chunk["AvgBytesPerSec"];
             echo " BlockAlign:".$chunk["BlockAlign"];
-            if ($chunkSize <= 14) {
+            if (! isset($chunk["BitsPerSample"])) {
                 echo PHP_EOL;
                 break;
             }
             echo " BitsPerSample:".$chunk["BitsPerSample"];
             echo PHP_EOL;
-            if ($chunkSize <= 16) {
+            if (! isset($chunk["cbSize"])) {
                 break;
             }
             echo "    cbSize:".$chunk["cbSize"];
             echo PHP_EOL;
-            if ($chunkSize <= 18) {
-                break;
-            }
-            switch ($formatTag) {
-            case self::WAVE_FORMAT_ADPCM:
+            if (isset($chunk["NumCoef"])) {
                 echo "    SamplesPerBlock:".$chunk["SamplesPerBlock"];
                 echo " NumCoef:".$chunk["NumCoef"];
                 echo PHP_EOL;
-                break;
-            default:
+            } else if (isset($chunk["SubFormat"])) {
                 echo "    ValidBitsPerSample:".$chunk["ValidBitsPerSample"];
                 echo " ChannelMask:".$chunk["ChannelMask"];
                 echo PHP_EOL;
                 echo "    SubFormat:".chunk_split(bin2hex($chunk["SubFormat"]), 4, " ");
                 echo PHP_EOL;
-                break;
             }
             break;
         case "data":
@@ -291,6 +293,9 @@ class IO_WAV {
     // fmt fields present in the chunk (as parse reads them)
     function buildFmt($chunk) {
         $bit = new IO_Bit();
+        if (! isset($chunk["BlockAlign"])) {
+            throw new Exception("build: incomplete fmt header");
+        }
         $bit->putUI16LE($chunk["FormatTag"]);
         $bit->putUI16LE($chunk["Channels"]);
         $bit->putUI32LE($chunk["SamplesPerSec"]);

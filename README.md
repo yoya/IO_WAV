@@ -82,7 +82,7 @@ data:16000 bytes
   - `_RIFFLength`: RIFF ヘッダのサイズ。先頭が `RIFF` でなく、いきなり `WAVE` で始まるデータも受け付け、そのときは `false` です
   - `_wavChunks`: チャンクの配列。どのチャンクも `ChunkID`, `ChunkSize` (8 バイトのチャンクヘッダを含まない大きさ)、`_chunkOffset` (ファイル先頭からの位置)、`_chunkSize` を持ちます
 - チャンクごとの中身
-  - `fmt `: `FormatTag`, `Channels`, `SamplesPerSec`, `AvgBytesPerSec`, `BlockAlign`。チャンクが 14 バイトより大きいと `BitsPerSample`、16 バイトより大きいと `cbSize` も読みます。18 バイトより大きいときは、`FormatTag` が ADPCM (2) なら `SamplesPerBlock`, `NumCoef`、それ以外は WAVEFORMATEXTENSIBLE として `ValidBitsPerSample`, `ChannelMask`, `SubFormat` (16 バイトの GUID) を読みます
+  - `fmt ` の共通部分 (14 バイト) を読み、16 バイト以上なら `BitsPerSample`、18 バイト以上なら `cbSize` も読みます。チャンクと `cbSize` の両方に収まる場合に限り、ADPCM (2) の `SamplesPerBlock` と `NumCoef`、または EXTENSIBLE (0xFFFE) の `ValidBitsPerSample`、`ChannelMask`、`SubFormat` を読みます。
   - それ以外 (`data`, `fact`, `LIST` など): 中身をそのまま `Data` に
 - 大きさが奇数のチャンクの後ろにある詰め物の 1 バイトは読み飛ばします。
 - `getFormatName()` は `FormatTag` の値から名前 (`PCM`, `ADPCM`, `IEEE_FLOAT`, `ALAW`, `MULAW`, `MPEGLAYER3`, `SWF_ADPCM`, `EXTENSIBLE` など) を引きます。知らない値は `Unknown WAVE_FORMAT` です。
@@ -97,14 +97,13 @@ data:16000 bytes
 
 # 既知の制限
 
-- fmt チャンクが 18 バイトより大きいと、ADPCM 以外はすべて WAVEFORMATEXTENSIBLE として読みます。MPEGLAYER3 などの拡張部分は正しく解釈されず、チャンクが 40 バイトより短いと次のチャンクの中身まで読んでしまいます。
+- MPEGLAYER3 など、ADPCM・EXTENSIBLE 以外の拡張部は解釈せず、元のバイト列を保ちます。
 - ADPCM の係数 (`NumCoef` 個) は読みません。
 - `fact`, `LIST` などの中身は解釈せず、`Data` のまま持ちます。
 - RIFF ヘッダのサイズがファイルの大きさと合っているかは確かめません。
 - `parse()` は警告を STDERR に直接書きます。
 - 先頭が `RIFF` でないデータでは、dump の `RIFF container Length:` の値が空になります。
 - `build()` の出力が元と同じバイト列にならない入力: RIFF ヘッダのサイズがファイルの大きさと合わないもの (計算し直す)、最後のチャンクの詰め物の 1 バイトが無いもの (0 を足す)、最後のチャンクの後に 8 バイト未満の余りがあるもの (書かない)。
-- 同じオブジェクトで `parse()` を 2 回呼ぶと、`_wavChunks` に追記されます。
 - RF64 (先頭が `RF64`) は読めません。`parse()` は `must be start with WAVE` の Exception を投げます。
 - 大きさが決まらないまま書き出された WAV (パイプへの出力などで、RIFF や `data` のサイズが 0xFFFFFFFF) は読めません。`data` チャンクで `WARNING: ...` を出し、`Data` の無いチャンクを加えて読み込みを終えます。
 
